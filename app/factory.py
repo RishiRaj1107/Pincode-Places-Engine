@@ -33,10 +33,6 @@ def build_boundary_provider(s: Settings):
             from app.adapters.boundaries.geojson_boundary import GeoJSONBoundaryProvider
             return GeoJSONBoundaryProvider(s.geojson_path)
 
-        case "postgres":
-            from app.adapters.boundaries.postgres_boundary import PostgresBoundaryProvider
-            return PostgresBoundaryProvider(s.database_url)
-
         case "geocoding":
             from app.adapters.boundaries.geocoding_bbox import GeocodingBBoxBoundaryProvider
             return GeocodingBBoxBoundaryProvider(
@@ -46,7 +42,7 @@ def build_boundary_provider(s: Settings):
         case _:
             raise ConfigError(
                 f"Unknown BOUNDARY_PROVIDER '{s.boundary_provider}' "
-                "(known: geojson, geocoding, mock, postgres)"
+                "(known: geojson, geocoding, mock)"
             )
 
 

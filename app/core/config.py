@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,7 +20,6 @@ class Settings(BaseSettings):
     place_provider: str = "google"
     boundary_provider: str = "geojson"
     google_api_key: str = ""
-    database_url: str = Field(default="", repr=False)
 
     geojson_path: str = "data/pincode_boundaries.geojson"
     categories_path: str = "config/categories.yaml"
@@ -50,9 +49,9 @@ class Settings(BaseSettings):
     def normalize_provider(cls, value: str) -> str:
         return value.lower()
 
-    @field_validator("google_api_key", "database_url")
+    @field_validator("google_api_key")
     @classmethod
-    def normalize_credentials(cls, value: str) -> str:
+    def normalize_api_key(cls, value: str) -> str:
         return value.strip()
 
     @field_validator("default_country_code")
