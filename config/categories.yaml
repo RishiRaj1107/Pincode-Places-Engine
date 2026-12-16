@@ -1,0 +1,47 @@
+# internal category -> aliases users may type, plus per-provider mappings.
+# Adding a provider = add a new key here. Adding a category = no code change.
+categories:
+  pharmacy:
+    aliases: [pharmacy, medical shop, medical store, medical shops, chemist, drugstore, medicine shop]
+    google: [pharmacy, drugstore]
+    osm: ["amenity=pharmacy"]
+  restaurant:
+    aliases: [restaurant, restaurants, eatery, food]
+    google: [restaurant]
+    osm: ["amenity=restaurant"]
+  hospital:
+    aliases: [hospital, hospitals]
+    google: [hospital]
+    osm: ["amenity=hospital"]
+  cafe:
+    aliases: [cafe, cafes, coffee shop]
+    google: [cafe]
+    osm: ["amenity=cafe"]
+  bank:
+    aliases: [bank, banks]
+    google: [bank]
+    osm: ["amenity=bank"]
+  atm:
+    aliases: [atm, atms]
+    google: [atm]
+    osm: ["amenity=atm"]
+  supermarket:
+    aliases: [supermarket, grocery, grocery store]
+    google: [supermarket, grocery_store]
+    osm: ["shop=supermarket"]
+  gym:
+    aliases: [gym, gyms, fitness center, fitness centre]
+    google: [gym]
+    osm: ["leisure=fitness_centre"]
+  doctor:
+    aliases: [doctor, doctors, clinic, clinics]
+    google: [doctor]
+    osm: ["amenity=doctors"]
+  petrol_pump:
+    aliases: [petrol pump, petrol pumps, petrol station, fuel station, gas station]
+    google: [gas_station]
+    osm: ["amenity=fuel"]
+  salon:
+    aliases: [salon, salons, beauty salon, hair salon]
+    google: [beauty_salon, hair_care]
+    osm: ["shop=hairdresser"]

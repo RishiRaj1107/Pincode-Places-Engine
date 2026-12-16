@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pincode Places</title>
+<style>
+  :root { --bg:#f5f7fa; --card:#fff; --ink:#1c2430; --mute:#667085; --line:#e4e7ec; --brand:#1a73e8; --ok:#137333; --warn:#b06000; --bad:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 24px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#3743a3; }
+  main { max-width:1280px; margin:0 auto; padding:20px 24px 60px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  form { display:grid; grid-template-columns: 2fr 1fr 1fr auto; gap:12px; align-items:end; }
+  label { display:block; font-size:12px; color:var(--mute); margin-bottom:4px; }
+  input[type=text], input[type=password] { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font-size:15px; }
+  button { padding:10px 16px; border-radius:8px; border:1px solid var(--brand); background:var(--brand); color:#fff; font-size:15px; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--brand); }
+  button:disabled { opacity:.55; cursor:wait; }
+  .opts { margin-top:10px; font-size:13px; color:var(--mute); display:flex; gap:18px; flex-wrap:wrap; align-items:center; }
+  .banner { padding:10px 14px; border-radius:8px; margin-bottom:12px; font-size:14px; }
+  .banner.err { background:#fdecea; color:var(--bad); }
+  .banner.warn { background:#fff4e5; color:var(--warn); }
+  .banner.info { background:#e8f0fe; color:#174ea6; }
+  .banner code { background:rgba(0,0,0,.06); padding:1px 5px; border-radius:4px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .stat b { display:block; font-size:20px; } .stat span { font-size:12px; color:var(--mute); }
+  .tools { display:flex; gap:14px; align-items:center; margin:6px 0 10px; flex-wrap:wrap; }
+  .tools input[type=text] { max-width:280px; }
+  .tablewrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; text-transform:uppercase; letter-spacing:.03em; color:var(--mute); white-space:nowrap; user-select:none; }
+  th.sortable { cursor:pointer; } th.sortable:hover { color:var(--ink); }
+  .pill { font-size:12px; padding:1px 8px; border-radius:999px; }
+  .pill.high { background:#e6f4ea; color:var(--ok); } .pill.medium { background:#fff4e5; color:var(--warn); }
+  .muted { color:var(--mute); }
+  details summary { cursor:pointer; color:var(--brand); }
+  details ul { margin:6px 0 0; padding-left:16px; font-size:13px; }
+  footer { margin-top:30px; font-size:12px; color:var(--mute); }
+  .spinner { display:inline-block; width:14px; height:14px; border:2px solid #cfd8dc; border-top-color:var(--brand); border-radius:50%; animation:spin .8s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (max-width:900px) { form { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pincode Places</h1>
+  <span class="badge" id="providerBadge">loading...</span>
+</header>
+<main>
+  <div id="statusBanner"></div>
+
+  <div class="card">
+    <form id="form" autocomplete="off">
+      <div>
+        <label for="keyword">What are you looking for?</label>
+        <input type="text" id="keyword" list="suggest" placeholder="e.g. medical shop, restaurant, gym" required minlength="2" maxlength="60">
+        <datalist id="suggest"></datalist>
+      </div>
+      <div>
+        <label for="pincode">Pincode</label>
+        <input type="text" id="pincode" inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" placeholder="226010" required>
+      </div>
+      <div>
+        <label for="apiKey">Google API key</label>
+        <input type="password" id="apiKey" placeholder="Enter your API key" autocomplete="off" spellcheck="false">
+      </div>
+      <button type="submit" id="searchBtn">Search</button>
+    </form>
+    <div class="opts">
+      <span id="hint">Known keywords (medical shop, restaurant, hospital, cafe, bank, atm, supermarket) use a precise type search; anything else uses a text search.</span>
+    </div>
+  </div>
+
+  <div id="msg"></div>
+  <div id="results" hidden>
+    <div class="card"><div class="stats" id="stats"></div></div>
+    <div id="warnings"></div>
+    <div class="card">
+      <div class="tools">
+        <input type="text" id="filter" placeholder="Filter by name, address or phone">
+        <label style="margin:0"><input type="checkbox" id="highOnly"> High confidence only</label>
+        <span class="muted" id="count"></span>
+        <span style="margin-left:auto;display:flex;gap:8px">
+          <button type="button" class="secondary" id="exportCsv">Download CSV</button>
+          <button type="button" class="secondary" id="exportJson">Download JSON</button>
+        </span>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr>
+            <th>#</th>
+            <th class="sortable" data-key="name">Name</th>
+            <th>Address</th>
+            <th>Phone</th>
+            <th class="sortable" data-key="rating">Rating</th>
+            <th>Hours</th>
+            <th class="sortable" data-key="confidence">Match</th>
+            <th>Location</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <footer><span id="attribution"></span> Results are fetched live and are not stored by this app. Downloaded files are your copy: follow your data provider's terms when keeping or sharing them.</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let state = { places: [], view: [], meta: {}, sortKey: null, sortDir: 1, status: null };
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined && text !== null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function banner(target, kind, text) {
+  const d = el("div", text, "banner " + kind);
+  target.replaceChildren(d);
+  return d;
+}
+async function api(path, params) {
+  const r = await fetch(path + "?" + new URLSearchParams(params), {
+    headers: { "X-Google-API-Key": $("apiKey").value.trim() },
+    cache: "no-store"
+  });
+  let data = null;
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    let d = data && data.detail;
+    if (Array.isArray(d)) d = d.map(x => x.msg).join("; ");
+    throw new Error(d || ("HTTP " + r.status));
+  }
+  return data;
+}
+
+async function loadStatus() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    state.status = s;
+    $("providerBadge").textContent = "Provider: " + s.place_provider + " | Boundaries: " + s.boundary_provider;
+    $("apiKey").required = s.needs_key;
+    const dl = $("suggest");
+    s.suggestions.forEach(x => { const o = document.createElement("option"); o.value = x; dl.appendChild(o); });
+    if (s.needs_key) {
+      banner($("statusBanner"), "info", "Enter your Google API key to search. The key is not saved by this app.");
+    } else if (s.place_provider === "mock") {
+      banner($("statusBanner"), "warn", "Mock mode: results are fake demo data, not real places.");
+    }
+  } catch (e) {
+    banner($("statusBanner"), "err", "Cannot reach the backend: " + e.message);
+  }
+}
+
+function params() {
+  return {
+    pincode: $("pincode").value.trim(),
+    keyword: $("keyword").value.trim()
+  };
+}
+function validate() {
+  if (!state.status) { banner($("msg"), "err", "Backend status is not ready."); return false; }
+  if (state.status.needs_key && !$("apiKey").value.trim()) { banner($("msg"), "err", "Enter your Google API key."); return false; }
+  if (!/^[1-9][0-9]{5}$/.test($("pincode").value.trim())) { banner($("msg"), "err", "Enter a valid 6-digit pincode."); return false; }
+  if ($("keyword").value.trim().length < 2) { banner($("msg"), "err", "Enter what you want to search for."); return false; }
+  return true;
+}
+function busy(on, text) {
+  $("searchBtn").disabled = on;
+  if (on) { const d = el("div", "", "banner info"); d.append(el("span", "", "spinner"), text); $("msg").replaceChildren(d); }
+}
+
+async function doSearch(ev) {
+  ev.preventDefault();
+  if (!validate()) return;
+  busy(true, "Scanning the pincode area... this can take a little while.");
+  $("results").hidden = true;
+  try {
+    const r = await api("/search", params());
+    $("msg").replaceChildren();
+    render(r);
+  } catch (err) { banner($("msg"), "err", err.message); }
+  finally { $("searchBtn").disabled = false; }
+}
+
+function render(r) {
+  state.places = r.places;
+  state.meta = { pincode: r.pincode, query: r.query, provider: r.provider };
+  $("attribution").textContent = r.attribution || "";
+  const s = r.stats, b = r.boundary;
+  const items = [
+    [r.places.length, "places found"],
+    [b.area_km2 + " km2", "area (" + b.source + (b.approximate ? ", approx." : "") + ")"],
+    [s.api_calls, "API calls used"],
+    [s.unique_results, "unique before clipping"],
+    [s.duration_s + " s", "time"]
+  ];
+  $("stats").replaceChildren(...items.map(([v, l]) => { const d = el("div", "", "stat"); d.append(el("b", v), el("span", l)); return d; }));
+  $("warnings").replaceChildren(...r.warnings.map(w => el("div", w, "banner warn")));
+  $("results").hidden = false;
+  paint();
+}
+
+function todayHours(h) {
+  if (!h || !h.length) return null;
+  const idx = (new Date().getDay() + 6) % 7;
+  return h[idx] || h[0];
+}
+function paint() {
+  const q = $("filter").value.trim().toLowerCase();
+  const high = $("highOnly").checked;
+  let rows = state.places.filter(p =>
+    (!high || p.confidence === "high") &&
+    (!q || [p.name, p.address, p.phone].some(x => (x || "").toLowerCase().includes(q))));
+  if (state.sortKey) {
+    const k = state.sortKey, d = state.sortDir;
+    rows = rows.slice().sort((a, b) => {
+      let x = a[k], y = b[k];
+      if (k === "confidence") { x = x === "high" ? 0 : 1; y = y === "high" ? 0 : 1; }
+      if (x == null) return 1; if (y == null) return -1;
+      return (x > y ? 1 : x < y ? -1 : 0) * d;
+    });
+  }
+  state.view = rows;
+  $("count").textContent = rows.length + " shown";
+  $("exportCsv").disabled = $("exportJson").disabled = !rows.length;
+  const body = $("rows");
+  body.replaceChildren(...rows.map((p, i) => {
+    const tr = document.createElement("tr");
+    tr.append(el("td", String(i + 1), "muted"));
+    tr.append(el("td", p.name));
+    tr.append(el("td", p.address || "-"));
+    tr.append(el("td", p.phone || "-"));
+    tr.append(el("td", p.rating != null ? p.rating.toFixed(1) + " (" + (p.rating_count ?? 0) + ")" : "-"));
+    const th = document.createElement("td");
+    if (p.opening_hours && p.opening_hours.length) {
+      const det = document.createElement("details");
+      const sm = el("summary", (p.open_now === true ? "Open now - " : p.open_now === false ? "Closed now - " : "") + (todayHours(p.opening_hours) || "Hours"));
+      const ul = document.createElement("ul");
+      p.opening_hours.forEach(h => ul.appendChild(el("li", h)));
+      det.append(sm, ul); th.appendChild(det);
+    } else th.textContent = "-";
+    tr.append(th);
+    const tc = document.createElement("td");
+    tc.appendChild(el("span", p.confidence || "-", "pill " + (p.confidence || "")));
+    tr.append(tc);
+    const tl = document.createElement("td");
+    if (p.maps_url && /^https:\/\//.test(p.maps_url)) {
+      const a = el("a", "Open in Maps"); a.href = p.maps_url; a.target = "_blank"; a.rel = "noopener noreferrer"; tl.appendChild(a);
+    } else tl.textContent = p.lat.toFixed(5) + ", " + p.lng.toFixed(5);
+    tr.append(tl);
+    return tr;
+  }));
+}
+
+document.querySelectorAll("th.sortable").forEach(th => th.addEventListener("click", () => {
+  const k = th.dataset.key;
+  if (state.sortKey === k) state.sortDir *= -1; else { state.sortKey = k; state.sortDir = k === "rating" ? -1 : 1; }
+  paint();
+}));
+$("filter").addEventListener("input", paint);
+$("highOnly").addEventListener("change", paint);
+$("form").addEventListener("submit", doSearch);
+
+async function download(format) {
+  if (!state.view.length) return;
+  try {
+    const r = await fetch("/export", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ format, ...state.meta, places: state.view })
+    });
+    if (!r.ok) throw new Error("Export failed (HTTP " + r.status + ")");
+    const m = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = m ? m[1] : "places." + format;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (err) { banner($("msg"), "err", err.message); }
+}
+$("exportCsv").addEventListener("click", () => download("csv"));
+$("exportJson").addEventListener("click", () => download("json"));
+loadStatus();
+</script>
+</body>
+</html>
