@@ -1,11 +1,13 @@
 # Pincode Places Engine
 
 Type a keyword (e.g. "medical shop") and a 6-digit pincode in the browser. The app finds the pincode area,
-retrieves its boundary from an indexed SQLite database, scans it with Google Places in a grid, and lists name, address, phone, rating, opening hours and location.
+retrieves its boundary from an indexed SQLite database, scans it with Google Places in a grid, and lists name, address, phone, available business email, rating, opening hours and location.
 
 ## Application preview
 
 ![Browser interface](images/browser.png)
+
+*Earlier screenshot; the current app also shows an Email column and the number of exportable places.*
 
 ## Run (Windows PowerShell, from this folder)
     python -m pip install -r requirements.txt
@@ -16,6 +18,62 @@ retrieves its boundary from an indexed SQLite database, scans it with Google Pla
 Tests: `python -m pytest`
 
 Demo without Google (fake data): `$env:PLACE_PROVIDER="mock"; python run.py`
+
+## Contact filtering, email and ranking
+
+Both CSV and JSON export **only** places with a usable phone number, a published
+email address, or both. Places with neither are omitted. The browser continues
+to show all search results and shows the number eligible for export. Any
+name/address/contact filter or high-confidence filter in the browser still
+applies to the downloaded rows.
+
+Exports and the initial browser list rank by match confidence (high, then
+medium, then unknown), rating (highest first within each group, unrated last),
+review count (highest first), then name. Manual browser sorting does not
+override this export ranking. Existing phone columns are retained.
+
+Google Places API (New) does **not** provide an email field. Optional website
+lookup requests the official website URL and checks explicitly published
+`mailto:` links on an HTTPS page and, if necessary, one same-host contact
+page. Emails are best-effort, may be shared business/chain addresses rather
+than branch-specific, and are not verified for deliverability. The Email source
+column identifies the page where the address was found. No address is guessed.
+
+Website lookup is disabled by default; enable it only when you have permission
+to use the data and contact websites. For Windows PowerShell:
+
+```powershell
+$env:EMAIL_LOOKUP_ENABLED="true"
+python run.py
+```
+
+For Linux:
+
+```bash
+export EMAIL_LOOKUP_ENABLED=true
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+```
+
+On Render, add `EMAIL_LOOKUP_ENABLED=true` as an environment variable.
+No additional API key is necessary for this optional website lookup.
+It may make extra non-Google HTTP requests, not included in the Google API
+attempt counter. The lookup never sends the Google key to a website. It uses
+public IPv4, verified HTTPS, no redirects/proxies, bounded response sizes,
+robots.txt checks, up to three concurrent lookups per search (also sharing
+the worker limiter), and a maximum 15-second enrichment phase within the
+overall search deadline. It skips blocked/unavailable sites, missing
+websites, sites without an explicit mailto link, and results not reached
+before the deadline. No external email requests are made in mock mode.
+
+Google Places [policies](https://developers.google.com/maps/documentation/places/web-service/policies)
+restrict extraction/export of Maps content for use outside Google services
+and certain derived uses, including point-in-polygon analysis. The existing
+Google-based search/export architecture requires review with your manager
+and appropriate permission/licensing before real deployment or lead-list use.
+Use a data provider that explicitly permits your intended contact collection
+and exports; comply with website access rules and applicable privacy laws.
+For a public deployment, keep website lookup disabled until the operator has
+reviewed it and configured network egress restrictions.
 
 ## Layout
 - images/                          browser and export screenshots
@@ -125,7 +183,7 @@ For public use, configure HTTPS through a reverse proxy and server access contro
 
 ## Features
 - API key: enter it in the browser.
-- Download CSV / JSON buttons export the rows currently shown (`POST /export`, no provider call). Layout is defined once in `app/services/exporter.py`.
+- Download CSV / JSON buttons export contactable rows from the currently shown results (`POST /export`, no provider call). Layout is defined once in `app/services/exporter.py`.
 - Phones are normalised to E.164 in `app/core/phone.py` (default country code 91, `DEFAULT_COUNTRY_CODE`).
 
 ## Verify Linux compatibility (no Google API key needed)
@@ -155,6 +213,8 @@ request accounting, searches exceeding the former request cap, partial results, 
 without making billable Google requests.
 
 ## Export screenshots
+
+*Earlier export examples, before the new Email column and contact-only sorting were added.*
 
 ### CSV export
 

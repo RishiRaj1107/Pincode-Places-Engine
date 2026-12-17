@@ -22,7 +22,7 @@ from app.core.errors import (
     UnknownCategory,
 )
 from app.core.models import ExportRequest, SearchResponse
-from app.factory import build_boundary_provider, build_place_provider
+from app.factory import build_boundary_provider, build_place_provider, build_email_lookup
 from app.services import exporter
 from app.services.search_service import SearchService
 
@@ -69,7 +69,8 @@ async def get_service(request: Request, api_key: Annotated[str | None, Header(al
         boundaries = (build_boundary_provider(settings) if settings.boundary_provider == "geocoding"
                       else get_local_boundary())
         yield SearchService(places, boundaries, cats, settings,
-                            _shared_limiter(request, settings.max_concurrency))
+                            _shared_limiter(request, settings.max_concurrency),
+                            email_lookup=build_email_lookup(settings))
     except AppError as exc:
         error = _http(exc)
         logger.warning("Request failed: %s HTTP %d", type(exc).__name__, error.status_code)
@@ -139,6 +140,7 @@ def status():
         "google_key_set": False,
         "needs_key": s.place_provider == "google" or s.boundary_provider == "geocoding",
         "suggestions": suggestions,
+        "email_lookup_enabled": s.email_lookup_enabled and s.place_provider == "google",
     }
 
 

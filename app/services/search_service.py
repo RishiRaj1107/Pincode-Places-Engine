@@ -16,6 +16,7 @@ from app.ports.boundary_provider import Boundary, BoundaryProvider
 from app.ports.place_provider import PlaceProvider
 from app.services.request_counter import RequestCounter
 from app.services.clipper import clip
+from app.services.contact_rows import rank_key, clean_email
 from app.services.dedupe import dedupe
 from app.services.grid_engine import GridEngine
 
@@ -38,9 +39,10 @@ def _info(b: Boundary) -> BoundaryInfo:
 class SearchService:
     def __init__(self, places: PlaceProvider, boundaries: BoundaryProvider,
                  categories: CategoryMapper, settings: Settings,
-                 shared_limiter: asyncio.Semaphore | None = None):
+                 shared_limiter: asyncio.Semaphore | None = None, *, email_lookup=None):
         self.places, self.boundaries, self.categories, self.s = places, boundaries, categories, settings
         self.shared_limiter = shared_limiter
+        self.email_lookup = email_lookup
 
     def _prepare(self, pincode: str, keyword: str):
         pincode = (pincode or "").strip()
@@ -50,6 +52,36 @@ class SearchService:
         if not 2 <= len(text) <= 60:
             raise InvalidQuery("Search keyword must be 2 to 60 characters")
         return pincode, Query(text=text, category=self.categories.lookup(text))
+
+    async def _enrich_emails(self, places, deadline: float) -> bool:
+        """Lookup distinct website URLs within the shared search deadline."""
+        if self.email_lookup is None:
+            return True
+        websites = {}
+        for place in places:
+            if not clean_email(place.email) and place.website:
+                websites.setdefault(place.website, []).append(place)
+        pending = iter(websites.items())
+        async def worker():
+            for website, matches in pending:
+                async with (self.shared_limiter or nullcontext()):
+                    result = await self.email_lookup(website)
+                if result:
+                    email, source = result
+                    for place in matches:
+                        place.email = clean_email(email)
+                        place.email_source = source if place.email else None
+        if not websites:
+            return True
+        try:
+            async with asyncio.timeout(min(self.s.email_lookup_timeout_s,
+                                           max(0, deadline - time.monotonic()))):
+                async with asyncio.TaskGroup() as tasks:
+                    for _ in range(min(3, len(websites))):
+                        tasks.create_task(worker())
+        except TimeoutError:
+            return False
+        return True
 
     async def search(self, pincode: str, keyword: str) -> SearchResponse:
         t0 = time.monotonic()
@@ -80,7 +112,13 @@ class SearchService:
         final, dropped = clip(unique, boundary.polygon, pincode)
         for p in final:
             p.phone_e164 = normalize_phone(p.phone, self.s.default_country_code)
+        final.sort(key=rank_key)
         warnings = []
+        if self.email_lookup is not None:
+            if not await self._enrich_emails(final, deadline):
+                warnings.append("Website email lookup reached its time limit. Some published emails may be missing.")
+        elif self.places.capabilities.name == "google":
+            warnings.append("Google Places does not supply emails. Website email lookup is disabled.")
         if boundary.approximate:
             warnings.append(
                 f"Boundary is approximate (source: {boundary.source}). Shops near the edge may belong "

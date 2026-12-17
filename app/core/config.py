@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     request_timeout_s: float = Field(default=15.0, gt=0, allow_inf_nan=False)
     search_timeout_s: float = Field(default=90.0, gt=0, le=600)
     default_country_code: str = "91"
+    email_lookup_enabled: bool = False
+    email_lookup_timeout_s: float = Field(default=15.0, gt=0, le=60)
 
     @field_validator("sqlite_path", "geojson_path", "categories_path")
     @classmethod

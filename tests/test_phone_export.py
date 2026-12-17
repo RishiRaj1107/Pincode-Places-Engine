@@ -53,11 +53,12 @@ def test_csv_plain_phone_option_and_formula_guard():
 
 
 def test_json_shape_is_stable():
-    doc = json.loads(exporter.to_json([_place(phone=None, phone_e164=None, rating=None)], "226010", "medical shop", "google"))
+    doc = json.loads(exporter.to_json([_place(phone=None, phone_e164=None, rating=None, email="contact@example.org")], "226010", "medical shop", "google"))
     assert doc["meta"]["count"] == 1 and doc["meta"]["pincode"] == "226010"
     row = doc["places"][0]
     assert list(row)[:3] == ["name", "address", "pincode"]
     assert row["phone"] is None and row["phone_e164"] is None and row["rating"] is None
+    assert row["email"] == "contact@example.org"
     assert row["opening_hours"] == ["Mon: 9-5", "Tue: 9-5"]
 
 

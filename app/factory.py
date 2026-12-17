@@ -13,7 +13,7 @@ def build_place_provider(s: Settings, cats: CategoryMapper):
         case "google":
             from app.adapters.places.google_places import GooglePlacesProvider
             return GooglePlacesProvider(
-                s.google_api_key, cats, s.request_timeout_s
+                s.google_api_key, cats, s.request_timeout_s, include_website=s.email_lookup_enabled
             )
 
         case _:
@@ -50,6 +50,13 @@ def build_boundary_provider(s: Settings):
             )
 
 
+def build_email_lookup(s: Settings):
+    if s.email_lookup_enabled and s.place_provider == "google":
+        from app.adapters.contacts.website_email import find_website_email
+        return find_website_email
+    return None
+
+
 def build_service(s: Settings | None = None) -> SearchService:
     if s is None:
         s = Settings.from_env()
@@ -60,5 +67,6 @@ def build_service(s: Settings | None = None) -> SearchService:
         build_place_provider(s, cats),
         build_boundary_provider(s),
         cats,
-        s
+        s,
+        email_lookup=build_email_lookup(s),
     )

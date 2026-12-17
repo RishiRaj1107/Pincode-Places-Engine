@@ -81,9 +81,10 @@
     <div id="warnings"></div>
     <div class="card">
       <div class="tools">
-        <input type="text" id="filter" placeholder="Filter by name, address or phone">
+        <input type="text" id="filter" placeholder="Filter by name, address, phone or email">
         <label style="margin:0"><input type="checkbox" id="highOnly"> High confidence only</label>
         <span class="muted" id="count"></span>
+        <span class="muted">Exports: contactable places only, ranked by match then rating.</span>
         <span style="margin-left:auto;display:flex;gap:8px">
           <button type="button" class="secondary" id="exportCsv">Download CSV</button>
           <button type="button" class="secondary" id="exportJson">Download JSON</button>
@@ -96,6 +97,7 @@
             <th class="sortable" data-key="name">Name</th>
             <th>Address</th>
             <th>Phone</th>
+            <th>Email</th>
             <th class="sortable" data-key="rating">Rating</th>
             <th>Hours</th>
             <th class="sortable" data-key="confidence">Match</th>
@@ -178,7 +180,7 @@ function busy(on, text) {
 async function doSearch(ev) {
   ev.preventDefault();
   if (!validate()) return;
-  busy(true, "Scanning the pincode area... this can take a little while.");
+  busy(true, "Scanning the pincode area and checking available contacts... this can take a little while.");
   $("results").hidden = true;
   try {
     const r = await api("/search", params());
@@ -190,6 +192,7 @@ async function doSearch(ev) {
 
 function render(r) {
   state.places = r.places;
+  state.sortKey = null;
   state.meta = { pincode: r.pincode, query: r.query, provider: r.provider };
   $("attribution").textContent = r.attribution || "";
   const s = r.stats, b = r.boundary;
@@ -211,12 +214,17 @@ function todayHours(h) {
   const idx = (new Date().getDay() + 6) % 7;
   return h[idx] || h[0];
 }
+function hasContact(p) {
+  const email = (p.email || "").trim();
+  return [p.phone_e164, p.phone].some(v => (v || "").replace(/\D/g, "").length >= 6)
+    || (email.length <= 254 && /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(email));
+}
 function paint() {
   const q = $("filter").value.trim().toLowerCase();
   const high = $("highOnly").checked;
   let rows = state.places.filter(p =>
     (!high || p.confidence === "high") &&
-    (!q || [p.name, p.address, p.phone].some(x => (x || "").toLowerCase().includes(q))));
+    (!q || [p.name, p.address, p.phone, p.phone_e164, p.email].some(x => (x || "").toLowerCase().includes(q))));
   if (state.sortKey) {
     const k = state.sortKey, d = state.sortDir;
     rows = rows.slice().sort((a, b) => {
@@ -227,15 +235,17 @@ function paint() {
     });
   }
   state.view = rows;
-  $("count").textContent = rows.length + " shown";
-  $("exportCsv").disabled = $("exportJson").disabled = !rows.length;
+  const exportable = rows.filter(hasContact).length;
+  $("count").textContent = rows.length + " shown | " + exportable + " with contact (exportable)";
+  $("exportCsv").disabled = $("exportJson").disabled = !exportable;
   const body = $("rows");
   body.replaceChildren(...rows.map((p, i) => {
     const tr = document.createElement("tr");
     tr.append(el("td", String(i + 1), "muted"));
     tr.append(el("td", p.name));
     tr.append(el("td", p.address || "-"));
-    tr.append(el("td", p.phone || "-"));
+    tr.append(el("td", p.phone || p.phone_e164 || "-"));
+    tr.append(el("td", p.email || "-"));
     tr.append(el("td", p.rating != null ? p.rating.toFixed(1) + " (" + (p.rating_count ?? 0) + ")" : "-"));
     const th = document.createElement("td");
     if (p.opening_hours && p.opening_hours.length) {
@@ -268,7 +278,7 @@ $("highOnly").addEventListener("change", paint);
 $("form").addEventListener("submit", doSearch);
 
 async function download(format) {
-  if (!state.view.length) return;
+  if (!state.view.some(hasContact)) return;
   try {
     const r = await fetch("/export", {
       method: "POST", headers: { "Content-Type": "application/json" },

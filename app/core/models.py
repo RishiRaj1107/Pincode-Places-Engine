@@ -22,6 +22,9 @@ class Place(BaseModel):
     postal_code: str | None = None
     phone: str | None = None
     phone_e164: str | None = None
+    email: str | None = None
+    website: str | None = None
+    email_source: str | None = None
 
     rating: float | None = Field(default=None, ge=0, le=5)
     rating_count: int | None = Field(default=None, ge=0)
@@ -72,7 +75,7 @@ class SearchResponse(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    """Rows exactly as the user sees them; exporting never triggers new provider calls."""
+    """Visible rows; exports keep only places with a phone or email and rank them. No provider calls."""
 
     format: Literal["csv", "json"]
     pincode: str = ""

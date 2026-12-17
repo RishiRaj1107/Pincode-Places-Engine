@@ -42,7 +42,7 @@ class GooglePlacesProvider(PlaceProvider):
     """
 
     def __init__(self, api_key: str, categories: CategoryMapper, timeout_s: float = 15.0,
-                 client: Optional[httpx.AsyncClient] = None):
+                 client: Optional[httpx.AsyncClient] = None, *, include_website: bool = False):
         if not api_key:
             raise ConfigError("GOOGLE_API_KEY is not set")
         self.capabilities = Capabilities(
@@ -50,6 +50,7 @@ class GooglePlacesProvider(PlaceProvider):
             attribution="Place data from Google Maps Platform.",
             fields=frozenset({"name", "address", "phone", "rating", "opening_hours", "location"}),
         )
+        self._field_mask = FIELD_MASK + (",places.websiteUri" if include_website else "")
         self._key = api_key
         self._cats = categories
         self._client = client or httpx.AsyncClient(timeout=timeout_s)
@@ -85,7 +86,7 @@ class GooglePlacesProvider(PlaceProvider):
                     "high": {"latitude": cell.max_lat, "longitude": cell.max_lon},
                 }},
             }
-        headers = {"X-Goog-Api-Key": self._key, "X-Goog-FieldMask": FIELD_MASK,
+        headers = {"X-Goog-Api-Key": self._key, "X-Goog-FieldMask": self._field_mask,
                    "Content-Type": "application/json"}
         data = await self._post_with_retry(url, body, headers, before_request)
         try:
@@ -203,5 +204,5 @@ class GooglePlacesProvider(PlaceProvider):
             rating=raw.get("rating"), rating_count=raw.get("userRatingCount"),
             opening_hours=hours.get("weekdayDescriptions"),
             open_now=current.get("openNow", hours.get("openNow")),
-            categories=cats, maps_url=raw.get("googleMapsUri"),
+            categories=cats, maps_url=raw.get("googleMapsUri"), website=raw.get("websiteUri"),
         )

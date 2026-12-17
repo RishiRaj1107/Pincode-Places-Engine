@@ -11,7 +11,7 @@ class MockPlaceProvider(PlaceProvider):
     def __init__(self, bbox=(80.95, 26.80, 81.05, 26.88), n=400, cap=20, seed=7, pincode="226010"):
         self.capabilities = Capabilities(
             name="mock", max_results_per_call=cap, attribution="Demo data (mock provider), not real places.",
-            fields=frozenset({"name", "address", "phone", "rating", "opening_hours", "location"}),
+            fields=frozenset({"name", "address", "phone", "email", "rating", "opening_hours", "location"}),
         )
         self.calls = 0
         rnd = random.Random(seed)
@@ -30,6 +30,7 @@ class MockPlaceProvider(PlaceProvider):
                 address=f"{i} Mock Road, Lucknow, Uttar Pradesh {pincode}",
                 postal_code=pincode,
                 phone=f"+91 98{rnd.randint(10000000, 99999999)}",
+                email=f"contact{i}@example.invalid" if i % 3 == 0 else None,
                 rating=round(rnd.uniform(3.0, 5.0), 1), rating_count=rnd.randint(1, 500),
                 opening_hours=["Monday: 9:00 AM - 9:00 PM"], open_now=rnd.random() < 0.5,
                 categories=["mock"],
