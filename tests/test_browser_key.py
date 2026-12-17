@@ -30,8 +30,8 @@ def test_browser_key_required_and_isolated(monkeypatch):
                 response = client.get(url, headers={"X-Google-API-Key": key})
                 assert response.status_code == 200, response.text
                 stats = response.json()["stats"]
-                assert stats["max_calls"] == settings.default_max_calls
-                assert stats["api_calls"] <= settings.default_max_calls
+                assert "max_calls" not in stats
+                assert stats["api_calls"] > 0
                 assert "estimated_cost_usd" not in stats
             assert client.get(url).status_code == 400
             assert seen == {"test-key-one", "test-key-two"}

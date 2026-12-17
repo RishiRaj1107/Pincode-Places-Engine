@@ -7,7 +7,7 @@ retrieves its boundary from an indexed SQLite database, scans it with Google Pla
     python -m pip install -r requirements.txt
     python run.py
 
-`run.py` opens http://127.0.0.1:8000 in your browser. Enter your Google API key in the password field. The key is sent in a request header, not the URL, and is not persisted or shared between requests. Use HTTPS if deploying remotely. No .env file is needed.
+`run.py` opens http://127.0.0.1:8000 in your browser. Enter your Google API key in the password field. The key is sent in a request header, not the URL, and is not persisted or shared between requests. Use HTTPS if deploying remotely. No .env file is needed. Python 3.12 or newer is recommended (Linux CI uses 3.12).
 
 Tests: `python -m pytest`
 
@@ -20,7 +20,7 @@ Demo without Google (fake data): `$env:PLACE_PROVIDER="mock"; python run.py`
 - config/categories.yaml           keyword -> provider type mapping (edit to add categories)
 - app/ports/                       the two interfaces the core depends on (PlaceProvider, BoundaryProvider)
 - app/adapters/                    vendor code only: google_places.py, mock_provider.py, sqlite_boundary.py, geojson_boundary.py, geocoding_bbox.py
-- app/services/                    core logic (grid, dedupe, clipping, budget); never imports a vendor
+- app/services/                    core logic (grid, dedupe, clipping, request counting); never imports a vendor
 - app/factory.py                   picks adapters from settings (PLACE_PROVIDER, BOUNDARY_PROVIDER)
 - app/static/index.html            the browser UI
 
@@ -46,10 +46,63 @@ The database is already included. Run the converter only to rebuild it or genera
 python convert_to_sqlite.py --replace
 ```
 
-The converter streams features one at a time using ijson. It creates an indexed SQLite database without changing the source file. GeoJSON remains supported via `BOUNDARY_PROVIDER=geojson`, but the existing fallback loads all polygons into memory and is unsuitable for low-memory instances.
+The converter streams features one at a time using ijson. It creates an indexed SQLite database without changing the source file. GeoJSON remains supported via `BOUNDARY_PROVIDER=geojson`. The fallback streams features, retaining only matching polygons, but must scan the file for each lookup. SQLite is the faster default.
 
-## API request limits
-The search engine retains an internal per-search grid budget (DEFAULT_MAX_CALLS and MAX_API_CALLS). The displayed API calls count completed grid searches; retries or geocoding can involve additional HTTP requests. Google API usage may incur charges, depending on the user's account and provider settings. Monitor quotas in your Google Cloud account.
+## Search reliability and configuration
+
+The UI still displays only the number of API calls used, with no cost estimate.
+For Google, this counter includes each attempted HTTP request (including failed
+attempts, retries and optional Google Geocoding). Mock mode counts simulated
+place requests. This is a client-side attempt count, not Google's billing record.
+There is no fixed total API request cap. Search continues until the scan
+finishes, Google stops accepting requests, a terminal error occurs or the
+search deadline is reached. Large searches may consume significant Google
+API quota and incur charges. Configure quota limits in the user's Google
+Cloud project if needed. The former max_calls query parameter and stats
+field have been removed; old request-cap environment settings have no effect.
+
+| Environment variable | Default | Purpose |
+| --- | ---: | --- |
+| `MAX_CONCURRENCY` | 5 | Maximum concurrent provider operations per server worker (also per search) |
+| `REQUEST_TIMEOUT_S` | 15 | HTTP client timeout (per network phase) |
+| `SEARCH_TIMEOUT_S` | 90 | Cooperative deadline for boundary lookup and grid scan, including waits and retries |
+
+The grid schedules bounded batches and scans coarse cells before subdividing.
+Temporary network failures, HTTP 429 and selected 5xx responses can be retried
+up to three attempts, with exponential backoff, jitter and Retry-After support.
+If a retry delay would exceed ten seconds, the search stops rather than
+retrying sooner than instructed. Permanent request/authentication failures are
+not retried.
+
+When a rate limit, temporary provider failure or search deadline stops an
+otherwise successful scan, already collected places are returned with a
+warning. If no cell completed, a terminal provider failure or timeout is
+reported as an HTTP error. A stopped scan may be incomplete even when it
+contains zero places. In-flight requests already started may still count.
+The deadline is cooperative: synchronous geometry work and cleanup may
+extend total response time.
+
+| HTTP status | Meaning |
+| --- | --- |
+| 400 | Invalid search input or missing API key |
+| 403 | Provider denied the key or access |
+| 404 | Pincode boundary unavailable |
+| 429 | Provider quota or rate limit reached with no completed scan |
+| 502 | Upstream provider rejected the request or returned an invalid response |
+| 503 | Provider temporarily unavailable or app configuration error |
+| 504 | Search deadline exceeded before usable scan results |
+
+The application logs search duration, attempted request count and stop/failure
+reason. It does not log API key headers, raw upstream errors or HTTP client
+wire logs. Never enable unredacted request/header logging in a reverse proxy
+or external monitoring tool. Keep the Google key scoped to the relevant APIs
+and restrict access to the hosted service. Google usage may incur charges;
+the attempt count does not determine billing.
+
+Concurrency control is per Uvicorn worker, not a distributed quota system.
+If you run multiple workers/replicas, aggregate concurrency can be higher.
+For a public deployment, use access control and configure request/rate limits
+at the reverse proxy. No automatic bypass of Google's quota is attempted.
 
 ## Linux server
 
@@ -60,10 +113,10 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 export BOUNDARY_PROVIDER=sqlite
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
-For public use, configure HTTPS through a reverse proxy and server access controls. The database is read-only and ships with the app, so persistent storage for runtime database writes is unnecessary. Verify `/health`, `/api/status` (provider should be sqlite), and a representative search.
+For public use, configure HTTPS through a reverse proxy and server access controls. Set proxy timeouts consistent with the search deadline; consider Uvicorn’s `--limit-concurrency` to bound accepted work. Run the process under systemd or an equivalent supervisor. A single worker is recommended for an initial low-memory deployment. The database is read-only and ships with the app, so persistent storage for runtime database writes is unnecessary. Verify `/health`, `/api/status` (provider should be sqlite), and a representative search.
 
 ## Features
 - API key: enter it in the browser.
@@ -91,4 +144,7 @@ The included GitHub Actions workflow (`.github/workflows/linux-test.yml`) runs
 these same checks on Ubuntu when the main branch is updated or when manually
 triggered from the Actions tab. Commit `data/pincode_boundaries.db` to the
 repository so that the tests can access the data. The original GeoJSON is
-optional for SQLite deployment.
+optional for SQLite deployment; its bundled-file test skips when it is absent.
+The automated suite also simulates rate limits, invalid keys, network failures,
+request accounting, searches exceeding the former request cap, partial results, deadlines and simultaneous searches,
+without making billable Google requests.

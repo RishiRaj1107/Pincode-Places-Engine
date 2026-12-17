@@ -1,14 +1,20 @@
 
+import asyncio
 import logging
 from functools import lru_cache
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, Header
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, Header, Request
 
 from app.core.categories import CategoryMapper
 from app.core.config import Settings
 from app.core.errors import (
     AppError,
+    ProviderAuthError,
+    ProviderError,
+    RateLimitError,
+    SearchTimeout,
+    TemporaryProviderError,
     BoundaryNotFound,
     ConfigError,
     InvalidPincode,
@@ -40,7 +46,17 @@ def get_local_boundary():
     return build_boundary_provider(get_settings())
 
 
-async def get_service(api_key: Annotated[str | None, Header(alias="X-Google-API-Key")] = None):
+def _shared_limiter(request: Request, limit: int) -> asyncio.Semaphore:
+    """One concurrency limit per Uvicorn worker/event loop, shared by all searches."""
+    loop = asyncio.get_running_loop()
+    state = getattr(request.app.state, "search_limiter", None)
+    if state is None or state[0] is not loop or state[1] != limit:
+        state = (loop, limit, asyncio.Semaphore(limit))
+        request.app.state.search_limiter = state
+    return state[2]
+
+
+async def get_service(request: Request, api_key: Annotated[str | None, Header(alias="X-Google-API-Key")] = None):
     base = get_settings()
     key = (api_key or "").strip()
     if (base.place_provider == "google" or base.boundary_provider == "geocoding") and not key:
@@ -52,9 +68,12 @@ async def get_service(api_key: Annotated[str | None, Header(alias="X-Google-API-
         places = build_place_provider(settings, cats)
         boundaries = (build_boundary_provider(settings) if settings.boundary_provider == "geocoding"
                       else get_local_boundary())
-        yield SearchService(places, boundaries, cats, settings)
+        yield SearchService(places, boundaries, cats, settings,
+                            _shared_limiter(request, settings.max_concurrency))
     except AppError as exc:
-        raise _http(exc) from exc
+        error = _http(exc)
+        logger.warning("Request failed: %s HTTP %d", type(exc).__name__, error.status_code)
+        raise error from None
     finally:
         if places is not None:
             await places.aclose()
@@ -74,16 +93,28 @@ def _http(exc: Exception) -> HTTPException:
     if isinstance(exc, BoundaryNotFound):
         return HTTPException(404, str(exc))
 
-    if isinstance(exc, ConfigError):
-        return HTTPException(503, str(exc))
+    if isinstance(exc, ProviderAuthError):
+        return HTTPException(403, "Provider denied access. Check your API key, enabled API, billing and restrictions.")
 
-    return HTTPException(502, str(exc))
+    if isinstance(exc, RateLimitError):
+        return HTTPException(429, "Provider rate limit or quota exceeded. Check your quota or try again later.")
+
+    if isinstance(exc, SearchTimeout):
+        return HTTPException(504, "Search timed out. Please try again later.")
+
+    if isinstance(exc, (ConfigError, TemporaryProviderError)):
+        return HTTPException(503, str(exc) if isinstance(exc, ConfigError)
+                             else "Provider temporarily unavailable. Try again later.")
+
+    if isinstance(exc, ProviderError):
+        return HTTPException(502, "Provider request failed. Check your provider settings or try again later.")
+
+    return HTTPException(502, "Unable to complete the request.")
 
 
 # Reusable query parameters and dependency
 Pincode = Annotated[str, Query()]
 Keyword = Annotated[str, Query()]
-MaxCalls = Annotated[int | None, Query(ge=1, le=1000)]
 Service = Annotated[SearchService, Depends(get_service)]
 
 
@@ -99,7 +130,7 @@ def status():
     try:
         suggestions = get_suggestions()
     except Exception:
-        logger.exception("Failed to load category suggestions")
+        logger.error("Failed to load category suggestions")
         suggestions = []
 
     return {
@@ -116,12 +147,13 @@ async def search(
     pincode: Pincode,
     keyword: Keyword,
     svc: Service,
-    max_calls: MaxCalls = None,
 ):
     try:
-        return await svc.search(pincode, keyword, max_calls)
+        return await svc.search(pincode, keyword)
     except AppError as exc:
-        raise _http(exc) from exc
+        error = _http(exc)
+        logger.warning("Request failed: %s HTTP %d", type(exc).__name__, error.status_code)
+        raise error from None
 
 
 @router.post("/export")

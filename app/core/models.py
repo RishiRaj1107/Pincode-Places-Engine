@@ -48,7 +48,6 @@ class BoundaryInfo(BaseModel):
 
 class ScanStats(BaseModel):
     api_calls: int
-    max_calls: int
     raw_results: int
     unique_results: int
     returned: int

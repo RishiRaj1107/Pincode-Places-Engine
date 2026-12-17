@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -41,5 +42,7 @@ async def test_voronoi_source_is_flagged_approximate(tmp_path):
 
 async def test_bundled_data_file_has_lucknow_226010():
     path = Settings.from_env().geojson_path
+    if not Path(path).is_file():
+        pytest.skip("Original GeoJSON is optional for SQLite deployment")
     b = await GeoJSONBoundaryProvider(path).get_boundary("226010")
     assert b.polygon.covers(Point(81.000667, 26.837258))  # Gomtinagar post office

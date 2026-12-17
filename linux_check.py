@@ -65,7 +65,8 @@ def check_endpoints(client):
     assert result["boundary"]["geometry"]["coordinates"]
     assert result["provider"] == "mock"
     assert result["places"], "Expected mock places"
-    assert result["stats"]["api_calls"] <= 3
+    assert result["stats"]["api_calls"] > 0
+    assert "max_calls" not in result["stats"]
     print(f"PASS: actual SQLite boundary search; {len(result['places'])} mock places", flush=True)
 
     for fmt, mime in (("csv", "text/csv"), ("json", "application/json")):
@@ -93,7 +94,7 @@ def main():
     env = dict(os.environ, PLACE_PROVIDER="mock", BOUNDARY_PROVIDER="sqlite",
                SQLITE_PATH=str(DB), GEOJSON_PATH=str(ROOT / "missing-smoke-test.geojson"),
                CATEGORIES_PATH=str(ROOT / "config" / "categories.yaml"),
-               GOOGLE_API_KEY="", DEFAULT_MAX_CALLS="3", MAX_API_CALLS="3")
+               GOOGLE_API_KEY="")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

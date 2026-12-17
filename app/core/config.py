@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,7 +19,7 @@ class Settings(BaseSettings):
 
     place_provider: str = "google"
     boundary_provider: str = "sqlite"
-    google_api_key: str = ""
+    google_api_key: str = Field(default="", repr=False)
 
     sqlite_path: str = "data/pincode_boundaries.db"
     geojson_path: str = "data/pincode_boundaries.geojson"
@@ -28,11 +28,10 @@ class Settings(BaseSettings):
     coarse_cell_m: float = 2000.0
     min_cell_m: float = 150.0
 
-    default_max_calls: int = 150
-    max_api_calls: int = 300
-    max_concurrency: int = 5
+    max_concurrency: int = Field(default=5, ge=1, le=20)
 
-    request_timeout_s: float = 15.0
+    request_timeout_s: float = Field(default=15.0, gt=0, allow_inf_nan=False)
+    search_timeout_s: float = Field(default=90.0, gt=0, le=600)
     default_country_code: str = "91"
 
     @field_validator("sqlite_path", "geojson_path", "categories_path")

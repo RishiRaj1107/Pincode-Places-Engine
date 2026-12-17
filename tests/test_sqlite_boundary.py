@@ -106,7 +106,7 @@ async def test_bundled_database_boundary():
 
 def test_real_sqlite_with_mock_places_and_missing_geojson(monkeypatch):
     settings = Settings(place_provider="mock", boundary_provider="sqlite",
-                        geojson_path="missing.geojson", default_max_calls=3)
+                        geojson_path="missing.geojson")
     monkeypatch.setattr(routes, "get_settings", lambda: settings)
     routes.get_categories.cache_clear()
     routes.get_local_boundary.cache_clear()
@@ -118,7 +118,8 @@ def test_real_sqlite_with_mock_places_and_missing_geojson(monkeypatch):
             assert response.status_code == 200, response.text
             result = response.json()
             assert result["boundary"]["source"] == "sqlite_file"
-            assert result["stats"]["api_calls"] <= 3
+            assert result["stats"]["api_calls"] > 0
+            assert "max_calls" not in result["stats"]
             assert client.get("/search?pincode=999999&keyword=medical+shop").status_code == 404
     finally:
         routes.get_categories.cache_clear()

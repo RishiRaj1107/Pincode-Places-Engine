@@ -27,8 +27,8 @@ def cats():
 
 @pytest.fixture
 def settings():
-    return Settings(place_provider="mock", boundary_provider="mock", max_api_calls=1000,
-                    default_max_calls=500, coarse_cell_m=2000, min_cell_m=100)
+    return Settings(place_provider="mock", boundary_provider="mock",
+                    coarse_cell_m=2000, min_cell_m=100)
 
 
 @pytest.fixture
