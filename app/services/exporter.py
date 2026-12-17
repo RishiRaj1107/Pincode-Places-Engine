@@ -19,7 +19,7 @@ FIELDS: list[tuple[str, str, Callable[[Place], object]]] = [
     ("phone", "Phone", lambda p: format_international(p.phone_e164) or (p.phone or "")),
     ("phone_e164", "Phone (E.164)", lambda p: p.phone_e164 or ""),
     ("email", "Email", lambda p: clean_email(p.email) or ""),
-    ("email_source", "Email source", lambda p: p.email_source or "" if clean_email(p.email) else ""),
+    ("email_source", "Email source", lambda p: (p.email_source or "") if clean_email(p.email) else ""),
     ("rating", "Rating", lambda p: "" if p.rating is None else p.rating),
     ("rating_count", "Reviews", lambda p: "" if p.rating_count is None else p.rating_count),
     ("opening_hours", "Opening hours", lambda p: " | ".join(p.opening_hours or [])),

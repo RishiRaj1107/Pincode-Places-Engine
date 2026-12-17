@@ -32,48 +32,44 @@ medium, then unknown), rating (highest first within each group, unrated last),
 review count (highest first), then name. Manual browser sorting does not
 override this export ranking. Existing phone columns are retained.
 
-Google Places API (New) does **not** provide an email field. Optional website
-lookup requests the official website URL and checks explicitly published
-`mailto:` links on an HTTPS page and, if necessary, one same-host contact
-page. Emails are best-effort, may be shared business/chain addresses rather
-than branch-specific, and are not verified for deliverability. The Email source
-column identifies the page where the address was found. No address is guessed.
+Google Places API (New) does **not** provide an email field. Website
+lookup requests the listed website URL and checks published clickable email
+links and plain-text email addresses on the HTTPS homepage and up to two
+same-site contact pages. This is category-independent, including pharmacies
+and medical shops. Emails are best-effort and may be shared chain addresses,
+not branch-specific; deliverability is not verified. The Email source column
+records the page where a published address was found. No address is guessed.
+Third-party listing, delivery and social websites are skipped.
 
-Website lookup is disabled by default; enable it only when you have permission
-to use the data and contact websites. For Windows PowerShell:
+Email lookup is enabled by default in this version at the user's request.
+No additional API key or library installation is needed. You may set
+`EMAIL_LOOKUP_ENABLED=false` locally or in Render to disable extra website
+requests. For example, test an official website separately without Google:
 
 ```powershell
-$env:EMAIL_LOOKUP_ENABLED="true"
-python run.py
+python -m app.adapters.contacts.website_email https://example.org/
 ```
 
-For Linux:
-
-```bash
-export EMAIL_LOOKUP_ENABLED=true
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
-```
-
-On Render, add `EMAIL_LOOKUP_ENABLED=true` as an environment variable.
-No additional API key is necessary for this optional website lookup.
-It may make extra non-Google HTTP requests, not included in the Google API
-attempt counter. The lookup never sends the Google key to a website. It uses
-public IPv4, verified HTTPS, no redirects/proxies, bounded response sizes,
-robots.txt checks, up to three concurrent lookups per search (also sharing
-the worker limiter), and a maximum 15-second enrichment phase within the
-overall search deadline. It skips blocked/unavailable sites, missing
-websites, sites without an explicit mailto link, and results not reached
-before the deadline. No external email requests are made in mock mode.
+The command reports response statuses and skip reasons and prints an email
+and source URL, or None. The lookup never sends the Google key to websites.
+It uses public IPv4 pinned for the connection, verified HTTPS, no proxies,
+limited same-site redirects with destination robots checks, bounded response
+sizes and up to three concurrent lookups per search (sharing the worker
+limiter). It uses at most 30 seconds for enrichment within the overall search
+deadline, configurable with `EMAIL_LOOKUP_TIMEOUT_S`. The website requests
+are not included in the Google API attempt counter. Inaccessible, blocked,
+unpublished or time-limited emails remain blank; all normal search results
+are preserved. No external email requests are made in mock mode.
 
 Google Places [policies](https://developers.google.com/maps/documentation/places/web-service/policies)
 restrict extraction/export of Maps content for use outside Google services
 and certain derived uses, including point-in-polygon analysis. The existing
-Google-based search/export architecture requires review with your manager
-and appropriate permission/licensing before real deployment or lead-list use.
-Use a data provider that explicitly permits your intended contact collection
-and exports; comply with website access rules and applicable privacy laws.
-For a public deployment, keep website lookup disabled until the operator has
-reviewed it and configured network egress restrictions.
+Google-based search/export architecture requires appropriate permission
+or licensing before real deployment or lead-list use. Use a provider that
+permits the intended collection and exports. Respect website access rules
+and applicable privacy laws. Disable website lookup in publicly hosted
+services until the operator has reviewed access permissions and configured
+appropriate outbound network restrictions.
 
 ## Layout
 - images/                          browser and export screenshots

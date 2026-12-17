@@ -64,8 +64,13 @@ class SearchService:
         pending = iter(websites.items())
         async def worker():
             for website, matches in pending:
-                async with (self.shared_limiter or nullcontext()):
-                    result = await self.email_lookup(website)
+                try:
+                    async with (self.shared_limiter or nullcontext()):
+                        result = await self.email_lookup(website)
+                except Exception as exc:
+                    # Email enrichment is optional; preserve all main search data.
+                    logger.warning("Optional website lookup failed: %s", type(exc).__name__)
+                    continue
                 if result:
                     email, source = result
                     for place in matches:

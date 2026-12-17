@@ -197,11 +197,11 @@ function render(r) {
   $("attribution").textContent = r.attribution || "";
   const s = r.stats, b = r.boundary;
   const items = [
-    [r.places.length, "places found"],
-    [b.area_km2 + " km2", "area (" + b.source + (b.approximate ? ", approx." : "") + ")"],
+    [r.places.length, "Places found"],
+    [r.places.filter(hasContact).length, "Places with contact details"],
+    [b.area_km2 + " km²", b.approximate ? "Area covered (approx. PIN boundary)" : "Area covered (PIN boundary)"],
     [s.api_calls, "API calls used"],
-    [s.unique_results, "unique before clipping"],
-    [s.duration_s + " s", "time"]
+    [s.duration_s + " s", "Search duration"]
   ];
   $("stats").replaceChildren(...items.map(([v, l]) => { const d = el("div", "", "stat"); d.append(el("b", v), el("span", l)); return d; }));
   $("warnings").replaceChildren(...r.warnings.map(w => el("div", w, "banner warn")));
@@ -282,7 +282,7 @@ async function download(format) {
   try {
     const r = await fetch("/export", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ format, ...state.meta, places: state.view })
+      body: JSON.stringify({ format, ...state.meta, places: state.view.filter(hasContact) })
     });
     if (!r.ok) throw new Error("Export failed (HTTP " + r.status + ")");
     const m = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");

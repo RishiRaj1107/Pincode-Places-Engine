@@ -177,3 +177,96 @@ async def test_fetch_pins_ip_and_preserves_tls_host(monkeypatch):
     monkeypatch.setattr(website_email.httpx, "AsyncClient", Client)
     assert await website_email._fetch(website_email._url("https://example.org"), "8.8.8.8") == (
         200, "<html></html>")
+
+
+def test_plain_text_mailto_and_hidden_markup():
+    parsed = website_email._links(
+        "<p>Email: office@pharmacy.example.org</p>"
+        '<script>const a="hidden@example.org"</script>'
+        '<style>.x{content:"css@example.org"}</style>'
+        '<template><a href="mailto:template@example.org">hidden</a></template>'
+        '<a href="mailto:official@pharmacy.example.org">email</a>'
+        "<p>OFFICE@PHARMACY.EXAMPLE.ORG</p>"
+    )
+    assert parsed.emails == ["official@pharmacy.example.org", "office@pharmacy.example.org"]
+
+
+async def test_plain_text_email_from_pharmacy_page(monkeypatch):
+    monkeypatch.setattr(website_email, "_resolve", AsyncMock(return_value="8.8.8.8"))
+    fetch = AsyncMock(side_effect=[
+        (404, ""),
+        (200, "<p>Medical store — Email: pharmacy@example.org</p>"),
+    ])
+    monkeypatch.setattr(website_email, "_fetch", fetch)
+    assert await website_email.find_website_email("http://pharmacy.example.org/") == (
+        "pharmacy@example.org", "https://pharmacy.example.org/")
+
+
+async def test_www_redirect_checks_destination_robots(monkeypatch):
+    resolve = AsyncMock(return_value="8.8.8.8")
+    monkeypatch.setattr(website_email, "_resolve", resolve)
+    calls = []
+    async def fetch(url, ip):
+        calls.append(str(url))
+        if url.path == "/robots.txt":
+            return 404, ""
+        if url.host == "example.org":
+            return 301, "https://www.example.org/"
+        return 200, "<p>Contact: pharmacy@example.org</p>"
+    monkeypatch.setattr(website_email, "_fetch", fetch)
+    assert await website_email.find_website_email("https://example.org") == (
+        "pharmacy@example.org", "https://www.example.org/")
+    assert calls == ["https://example.org/robots.txt", "https://example.org",
+                     "https://www.example.org/robots.txt", "https://www.example.org/"]
+    assert resolve.await_count == 2
+
+
+async def test_redirect_cannot_bypass_robots(monkeypatch):
+    monkeypatch.setattr(website_email, "_resolve", AsyncMock(return_value="8.8.8.8"))
+    fetch = AsyncMock(side_effect=[
+        (200, "User-agent: *\nDisallow: /private"),
+        (301, "/private"),
+    ])
+    monkeypatch.setattr(website_email, "_fetch", fetch)
+    assert await website_email.find_website_email("https://example.org") is None
+    assert fetch.await_count == 2
+
+
+async def test_external_redirect_not_followed(monkeypatch):
+    monkeypatch.setattr(website_email, "_resolve", AsyncMock(return_value="8.8.8.8"))
+    fetch = AsyncMock(side_effect=[(404, ""), (302, "https://169.254.169.254/")])
+    monkeypatch.setattr(website_email, "_fetch", fetch)
+    assert await website_email.find_website_email("https://example.org") is None
+    assert fetch.await_count == 2
+
+
+async def test_third_party_listing_skipped_before_network(monkeypatch):
+    resolve = AsyncMock()
+    monkeypatch.setattr(website_email, "_resolve", resolve)
+    for url in ("https://www.zomato.com/a", "https://swiggy.com/a", "https://www.instagram.com/a"):
+        assert await website_email.find_website_email(url) is None
+    resolve.assert_not_awaited()
+
+
+async def test_search_keeps_all_pharmacies_and_exports_only_contacts(service):
+    # Four records inside the mock PIN polygon, with all four contact combinations.
+    service.places.pool = [
+        place("neither", id="mock-neither", lat=26.84, lng=81.0, rating=5),
+        place("phone", id="mock-phone", lat=26.84, lng=81.0, phone="9876543210", rating=4),
+        place("email", id="mock-email", lat=26.84, lng=81.0, website="https://pharmacy.example.org", rating=4.9),
+        place("both", id="mock-both", lat=26.84, lng=81.0, phone="9876543210", email="office@example.org", rating=4.5),
+    ]
+    service.email_lookup = AsyncMock(return_value=("pharmacy@example.org", "https://pharmacy.example.org/"))
+    result = await service.search("226010", "medical shop")
+    assert result.stats.returned == 4
+    assert len(result.places) == 4
+    assert result.places[0].rating == 5
+    assert [p["rating"] for p in json.loads(exporter.to_json(result.places))["places"]] == [4.9, 4.5, 4]
+    assert sum(bool(p.email) for p in result.places) == 2
+
+
+async def test_unexpected_enrichment_failure_preserves_search(service):
+    service.email_lookup = AsyncMock(side_effect=RuntimeError("network adapter failure"))
+    items = [place("with phone", phone="12345678", website="https://example.org")]
+    assert await service._enrich_emails(items, time.monotonic() + 5)
+    assert has_contact(items[0])
