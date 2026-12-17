@@ -29,6 +29,10 @@ def build_boundary_provider(s: Settings):
             from app.adapters.boundaries.mock_boundary import MockBoundaryProvider
             return MockBoundaryProvider()
 
+        case "sqlite":
+            from app.adapters.boundaries.sqlite_boundary import SQLiteBoundaryProvider
+            return SQLiteBoundaryProvider(s.sqlite_path)
+
         case "geojson":
             from app.adapters.boundaries.geojson_boundary import GeoJSONBoundaryProvider
             return GeoJSONBoundaryProvider(s.geojson_path)
@@ -42,7 +46,7 @@ def build_boundary_provider(s: Settings):
         case _:
             raise ConfigError(
                 f"Unknown BOUNDARY_PROVIDER '{s.boundary_provider}' "
-                "(known: geojson, geocoding, mock)"
+                "(known: sqlite, geojson, geocoding, mock)"
             )
 
 

@@ -1,165 +1,94 @@
 # Pincode Places Engine
 
-A geospatial business discovery engine built with Python and FastAPI. It finds businesses and points of interest within Indian PIN code boundaries using Google Places API (New), GeoJSON and adaptive grid searching.
+Type a keyword (e.g. "medical shop") and a 6-digit pincode in the browser. The app finds the pincode area,
+retrieves its boundary from an indexed SQLite database, scans it with Google Places in a grid, and lists name, address, phone, rating, opening hours and location.
 
-## Features
+## Run (Windows PowerShell, from this folder)
+    python -m pip install -r requirements.txt
+    python run.py
 
-- Search using a six-digit PIN code and a keyword (e.g. medical shop, restaurant or mall).
-- Accept a Google API key directly in the browser through a masked input.
-- Search actual geographical PIN code polygons from a nationwide dataset.
-- Adaptively subdivide saturated search cells, deduplicate results and filter by boundary.
-- Display business names, addresses, phone numbers, ratings, opening hours and map links.
-- Show search statistics, including the number of API calls used.
-- Filter and sort results, then download the displayed rows as CSV or JSON without additional place searches.
+`run.py` opens http://127.0.0.1:8000 in your browser. Enter your Google API key in the password field. The key is sent in a request header, not the URL, and is not persisted or shared between requests. Use HTTPS if deploying remotely. No .env file is needed.
 
-## Tech Stack
+Tests: `python -m pytest`
 
-**Backend:** Python, FastAPI, Uvicorn, Pydantic, HTTPX  
-**Frontend:** HTML, CSS, JavaScript  
-**Geospatial:** Shapely, GeoJSON  
-**Configuration and testing:** PyYAML, Pydantic Settings, Pytest
+Demo without Google (fake data): `$env:PLACE_PROVIDER="mock"; python run.py`
 
-## Search Flow
+## Layout
+- data/pincode_boundaries.db       portable, indexed SQLite database (default)
+- data/pincode_boundaries.geojson  original nationwide boundary polygons (fallback)
+- convert_to_sqlite.py             one-time streaming conversion utility
+- config/categories.yaml           keyword -> provider type mapping (edit to add categories)
+- app/ports/                       the two interfaces the core depends on (PlaceProvider, BoundaryProvider)
+- app/adapters/                    vendor code only: google_places.py, mock_provider.py, sqlite_boundary.py, geojson_boundary.py, geocoding_bbox.py
+- app/services/                    core logic (grid, dedupe, clipping, budget); never imports a vendor
+- app/factory.py                   picks adapters from settings (PLACE_PROVIDER, BOUNDARY_PROVIDER)
+- app/static/index.html            the browser UI
 
-```mermaid
-flowchart TD
-    A["Browser: PIN code, keyword, API key"] --> B["FastAPI routes"]
-    B --> C["Search service"]
-    C --> D["GeoJSON boundary provider"]
-    C --> E["Category mapper"]
-    D --> F["Adaptive grid engine"]
-    E --> F
-    F <-->|Search cells| G["Google Places API"]
-    F --> H["Deduplicate and filter by boundary"]
-    H --> I["Browser results and statistics"]
-    I --> J["CSV / JSON export"]
+## Swap the places provider tomorrow
+1. Add app/adapters/places/<vendor>.py implementing PlaceProvider.search(cell, query) -> list[Place].
+2. Register it in app/factory.py and add its key to config/categories.yaml.
+3. Set PLACE_PROVIDER=<vendor>. Services, API and UI stay unchanged.
+
+## Boundary storage (SQLite)
+
+The bundled database contains 19,312 unique PIN codes. It uses the same polygon coordinates as the GeoJSON source. The indexed lookup reads only the matching PIN code's geometry, and the database is opened in read-only mode. No database server, credentials, or separate SQLite installation is required with a standard Python build.
+
+The default settings are:
+
+| Environment variable | Value |
+| --- | --- |
+| `BOUNDARY_PROVIDER` | `sqlite` |
+| `SQLITE_PATH` | `data/pincode_boundaries.db` |
+
+The database is already included. Run the converter only to rebuild it or generate it from a new GeoJSON file. Install requirements first.
+
+```bash
+python convert_to_sqlite.py --replace
 ```
 
-## Run Locally
+The converter streams features one at a time using ijson. It creates an indexed SQLite database without changing the source file. GeoJSON remains supported via `BOUNDARY_PROVIDER=geojson`, but the existing fallback loads all polygons into memory and is unsuitable for low-memory instances.
 
-Use Python 3.12 or newer. From the project root:
+## API request limits
+The search engine retains an internal per-search grid budget (DEFAULT_MAX_CALLS and MAX_API_CALLS). The displayed API calls count completed grid searches; retries or geocoding can involve additional HTTP requests. Google API usage may incur charges, depending on the user's account and provider settings. Monitor quotas in your Google Cloud account.
 
-```powershell
-python -m pip install -r requirements.txt
-python run.py
-```
+## Linux server
 
-Open <http://127.0.0.1:8000>, enter a keyword, PIN code and Google Places API key, then click **Search**.
-
-## Deploy on a Linux Server
-
-The same application runs on Linux without modifying the frontend or core search logic.
-
-From the project root on the Linux server (with Python 3.12+ and virtual environment support installed):
+Copy the project including `data/pincode_boundaries.db` to the server. From the project root, create a Python virtual environment, install dependencies and start:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-
-export PLACE_PROVIDER=google
-export BOUNDARY_PROVIDER=geojson
-
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+export BOUNDARY_PROVIDER=sqlite
+uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Verify the server locally:
+For public use, configure HTTPS through a reverse proxy and server access controls. The database is read-only and ships with the app, so persistent storage for runtime database writes is unnecessary. Verify `/health`, `/api/status` (provider should be sqlite), and a representative search.
 
-```bash
-curl http://127.0.0.1:8000/health
-```
+## Features
+- API key: enter it in the browser.
+- Download CSV / JSON buttons export the rows currently shown (`POST /export`, no provider call). Layout is defined once in `app/services/exporter.py`.
+- Phones are normalised to E.164 in `app/core/phone.py` (default country code 91, `DEFAULT_COUNTRY_CODE`).
 
-Expected response: `{"status":"ok"}`.
+## Verify Linux compatibility (no Google API key needed)
 
-For public hosting, run Uvicorn under a process supervisor such as systemd and configure a reverse proxy (e.g. Nginx) with HTTPS and access controls. Keep the application behind the proxy so users do not transmit API keys over unencrypted connections.
-
-## Deploy on Render (Free Demo Hosting)
-
-1. Push the project to a GitHub repository approved for sharing.
-2. Go to the [Render Dashboard](https://dashboard.render.com/) and create a **Web Service** connected to that repository.
-3. Select the **Python 3** runtime and **Free** instance type.
-4. Use the following settings:
-
-| Setting | Value |
-| --- | --- |
-| Branch | `main` (or your deployment branch) |
-| Root directory | Leave blank if `app/` and `requirements.txt` are at the repository root |
-| Build command | `python -m pip install -r requirements.txt` |
-| Start command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1` |
-| Health check path | `/health` |
-
-Environment variables:
-
-| Key | Value |
-| --- | --- |
-| `PYTHON_VERSION` | `3.14.10` |
-| `PLACE_PROVIDER` | `google` |
-| `BOUNDARY_PROVIDER` | `geojson` |
-
-No server-side Google API key is required. Users supply their own keys in the browser. Click **Deploy Web Service** and open the HTTPS URL assigned by Render.
-
-See the official [FastAPI deployment guide](https://render.com/docs/deploy-fastapi) and [free hosting limitations](https://render.com/docs/free).
-
-**Deployment note:** Include `data/pincode_boundaries.geojson` in the repository. The nationwide dataset is approximately 90 MB on disk and may require substantially more memory when parsed. Use a single worker initially, monitor memory usage and validate a representative search before sharing the URL. The free tier is intended for demos, not production; it may sleep or suspend under resource limits.
-
-## Configuration
-
-| Environment variable | Default | Purpose |
-| --- | --- | --- |
-| `PLACE_PROVIDER` | `google` | Business search provider |
-| `BOUNDARY_PROVIDER` | `geojson` | PIN code boundary provider |
-| `DEFAULT_MAX_CALLS` | `150` | Internal grid-search budget |
-| `MAX_API_CALLS` | `300` | Maximum configured grid-search budget |
-| `MAX_CONCURRENCY` | `5` | Concurrent provider searches per scan |
-
-The grid-search budget is internal; it is not an input or maximum-limit banner in the browser. The displayed call count excludes individual retries and optional geocoding requests. Search results may be incomplete when the budget or provider limits are reached.
-
-## Project Structure
-
-```text
-app/
-├── adapters/       # Place and boundary provider implementations
-├── api/            # FastAPI routes
-├── core/           # Settings, models, categories and utilities
-├── ports/          # Provider interfaces
-├── services/       # Grid search, clipping, deduplication and export
-├── static/         # Browser interface
-├── factory.py      # Provider construction
-└── main.py         # FastAPI entry point
-config/             # YAML category mappings
-data/               # Nationwide PIN code boundaries
-tests/              # Automated tests
-requirements.txt    # Python dependencies
-run.py              # Local launcher
-```
-## Screenshots
-
-### Web Application
-![Web Application](images/browser.png)
-
-### CSV Export
-![CSV Export](images/csv.png)
-
-### JSON Export
-![JSON Export](images/json.png)
-
-
-## Testing
+Run these commands from the project root after installing requirements:
 
 ```bash
 python -m pytest
+python linux_check.py
 ```
 
-Run an offline demo on Linux with fake place and boundary data:
+The smoke check starts a temporary Uvicorn server locally, verifies the bundled
+SQLite database, serves the frontend, searches using real PIN-code polygons
+and fake (mock) places, exercises CSV and JSON export, tests invalid/unknown
+PIN codes, and confirms the database is unchanged. On Linux it also reports
+the server's peak resident memory. It shuts down the temporary server after testing.
+No live Google requests are made, and the normal Google provider configuration
+is unaffected.
 
-```bash
-PLACE_PROVIDER=mock BOUNDARY_PROVIDER=mock python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-## Security and Usage
-
-- API keys are supplied in the `X-Google-API-Key` request header and are not persisted by the application.
-- Never commit actual API keys, `.env` files, virtual environments or generated caches.
-- Use HTTPS for hosted deployments and avoid logging secrets.
-- Google API usage is subject to the user's own quota, billing account and data-use terms.
-- Before a production launch, configure authentication or access controls, request throttling and resource monitoring.
+The included GitHub Actions workflow (`.github/workflows/linux-test.yml`) runs
+these same checks on Ubuntu when the main branch is updated or when manually
+triggered from the Actions tab. Commit `data/pincode_boundaries.db` to the
+repository so that the tests can access the data. The original GeoJSON is
+optional for SQLite deployment.

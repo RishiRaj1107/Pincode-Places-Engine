@@ -18,9 +18,10 @@ class Settings(BaseSettings):
     )
 
     place_provider: str = "google"
-    boundary_provider: str = "geojson"
+    boundary_provider: str = "sqlite"
     google_api_key: str = ""
 
+    sqlite_path: str = "data/pincode_boundaries.db"
     geojson_path: str = "data/pincode_boundaries.geojson"
     categories_path: str = "config/categories.yaml"
 
@@ -34,7 +35,7 @@ class Settings(BaseSettings):
     request_timeout_s: float = 15.0
     default_country_code: str = "91"
 
-    @field_validator("geojson_path", "categories_path")
+    @field_validator("sqlite_path", "geojson_path", "categories_path")
     @classmethod
     def absolute_path(cls, value: str) -> str:
         path = Path(value)

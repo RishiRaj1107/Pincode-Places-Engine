@@ -5,11 +5,12 @@ from app.core.errors import ConfigError
 from app.factory import build_service
 
 
-def test_defaults_are_google_plus_geojson(monkeypatch):
-    for k in ("PLACE_PROVIDER", "BOUNDARY_PROVIDER", "GOOGLE_API_KEY"):
+def test_defaults_are_google_plus_sqlite(monkeypatch):
+    for k in ("PLACE_PROVIDER", "BOUNDARY_PROVIDER", "GOOGLE_API_KEY", "SQLITE_PATH"):
         monkeypatch.delenv(k, raising=False)
     s = Settings.from_env()
-    assert (s.place_provider, s.boundary_provider) == ("google", "geojson")
+    assert (s.place_provider, s.boundary_provider) == ("google", "sqlite")
+    assert s.sqlite_path == str(BASE_DIR / "data" / "pincode_boundaries.db")
     assert s.geojson_path == str(BASE_DIR / "data" / "pincode_boundaries.geojson")
 
 
