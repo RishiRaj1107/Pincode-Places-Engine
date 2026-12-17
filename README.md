@@ -3,6 +3,10 @@
 Type a keyword (e.g. "medical shop") and a 6-digit pincode in the browser. The app finds the pincode area,
 retrieves its boundary from an indexed SQLite database, scans it with Google Places in a grid, and lists name, address, phone, rating, opening hours and location.
 
+## Application preview
+
+![Browser interface](images/browser.png)
+
 ## Run (Windows PowerShell, from this folder)
     python -m pip install -r requirements.txt
     python run.py
@@ -14,6 +18,7 @@ Tests: `python -m pytest`
 Demo without Google (fake data): `$env:PLACE_PROVIDER="mock"; python run.py`
 
 ## Layout
+- images/                          browser and export screenshots
 - data/pincode_boundaries.db       portable, indexed SQLite database (default)
 - data/pincode_boundaries.geojson  original nationwide boundary polygons (fallback)
 - convert_to_sqlite.py             one-time streaming conversion utility
@@ -148,3 +153,13 @@ optional for SQLite deployment; its bundled-file test skips when it is absent.
 The automated suite also simulates rate limits, invalid keys, network failures,
 request accounting, searches exceeding the former request cap, partial results, deadlines and simultaneous searches,
 without making billable Google requests.
+
+## Export screenshots
+
+### CSV export
+
+![CSV export for PIN code 412307](images/csv-412307.png)
+
+### JSON export
+
+![JSON export for PIN code 412307](images/json-412307.png)
